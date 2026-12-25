@@ -2,8 +2,57 @@ import streamlit as st
 import pandas as pd
 import numpy as np
 import math
+import time
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 
 st.set_page_config(page_title="AJet ESB Check-in Simulation", layout="wide")
+
+st.markdown("""
+    <style>
+    .stApp {
+        background-color: #0B192C;
+        color: #E2E8F0;
+    }
+    div[data-testid="stMetric"] {
+        background-color: #112240;
+        border: 1px solid #1E3A5F;
+        padding: 15px 18px;
+        border-radius: 10px;
+    }
+    div[data-testid="stMetricLabel"] p {
+        color: #94A3B8 !important;
+        font-size: 0.9rem !important;
+    }
+    div[data-testid="stMetricValue"] div {
+        color: #F8FAFC !important;
+        font-size: 1.5rem !important;
+        font-weight: 700 !important;
+    }
+    div[data-testid="stContainer"] {
+        background-color: #112240;
+        border: 1px solid #1E3A5F;
+        border-radius: 10px;
+        padding: 16px;
+    }
+    h1, h2, h3 {
+        color: #F8FAFC !important;
+    }
+    .stButton > button {
+        background-color: #1D4ED8;
+        color: white;
+        border-radius: 8px;
+        border: none;
+        padding: 0.5rem 1.2rem;
+        font-weight: 600;
+        width: 100%;
+    }
+    .stButton > button:hover {
+        background-color: #2563EB;
+        color: white;
+    }
+    </style>
+""", unsafe_allow_html=True)
 
 def erlang_c_metrics(lam, mu, c):
     if lam <= 0 or c <= 0:
@@ -12,45 +61,50 @@ def erlang_c_metrics(lam, mu, c):
     rho = a / c
     if rho >= 1:
         return rho, 1.0, float('inf'), float('inf')
-    
     sum_terms = sum((a**n) / math.factorial(n) for n in range(c))
     last_term = (a**c) / (math.factorial(c) * (1 - rho))
     p0 = 1.0 / (sum_terms + last_term)
-    
     pw = last_term * p0
     lq = pw * (rho / (1 - rho))
     wq_min = (lq / lam) * 60.0
     return rho, pw, lq, wq_min
 
-st.title("AJet Ankara Esenboğa (ESB) Check-in Capacity and Queueing Simulation")
-st.markdown("Dec 21–27 Winter Schedule | **212 Domestic Flights** | Weighted Avg. Capacity: **197.69 seats**")
+st.title("AJet Ankara Esenboğa (ESB) Check-in Capacity & Queueing Simulation")
+st.markdown("Dec 21–27 Winter Schedule  |  **212 Domestic Flights**  |  Weighted Avg. Capacity: **197.69 seats**")
 
-st.sidebar.header("Model Parameters")
-avg_seats = st.sidebar.number_input("Average Aircraft Capacity (Seats)", value=197.69, step=1.0)
-load_factor = st.sidebar.slider("Passenger Load Factor (%)", 50.0, 100.0, 85.9, 0.1) / 100.0
-counter_ratio = st.sidebar.slider("Physical Counter Usage Rate (%)", 10.0, 100.0, 45.0, 1.0) / 100.0
-service_time = st.sidebar.slider("Avg. Service Time E[S] (min/pax)", 1.0, 3.5, 1.8, 0.1)
+with st.container():
+    st.subheader("Model Parameters & Shift Configuration")
+    p1, p2, p3, p4 = st.columns(4)
+    with p1:
+        avg_seats = st.number_input("Avg. Aircraft Capacity (Seats)", value=197.69, step=1.0)
+    with p2:
+        load_factor = st.slider("Load Factor (%)", 50.0, 100.0, 85.9, 0.1) / 100.0
+    with p3:
+        counter_ratio = st.slider("Counter Usage Rate (%)", 10.0, 100.0, 45.0, 1.0) / 100.0
+    with p4:
+        service_time = st.slider("Service Time E[S] (min/pax)", 1.0, 3.5, 1.8, 0.1)
 
-st.sidebar.markdown("---")
-st.sidebar.subheader("Shift Counter Plan")
-c_night = st.sidebar.number_input("Night (00:00–05:30 | 5.5h)", min_value=0, max_value=30, value=0)
-c_morning = st.sidebar.number_input("Morning Peak (05:30–08:30 | 3h)", min_value=1, max_value=30, value=19)
-c_day = st.sidebar.number_input("Daytime & Noon (08:30–17:00 | 8.5h)", min_value=1, max_value=30, value=7)
-c_evening = st.sidebar.number_input("Evening & Night (17:00–24:00 | 7h)", min_value=1, max_value=30, value=11)
+    s1, s2, s3, s4, s5 = st.columns([1, 1, 1, 1, 1.4])
+    with s1:
+        c_night = st.number_input("Night (00:00–05:30)", min_value=0, max_value=30, value=0)
+    with s2:
+        c_morning = st.number_input("Morning (05:30–08:30)", min_value=1, max_value=30, value=19)
+    with s3:
+        c_day = st.number_input("Daytime (08:30–17:00)", min_value=1, max_value=30, value=7)
+    with s4:
+        c_evening = st.number_input("Evening (17:00–24:00)", min_value=1, max_value=30, value=11)
+    with s5:
+        uploaded_file = st.file_uploader("Upload Excel (yolcuhiz sheet)", type=["xlsx"])
 
 mu = 60.0 / service_time
 pax_per_flight = round(avg_seats * load_factor * counter_ratio)
 
-st.sidebar.markdown("---")
-uploaded_file = st.sidebar.file_uploader("Optional: Upload your Excel file (yolcuhiz)", type=["xlsx"])
-
 hours = list(range(1, 24))
 if uploaded_file is not None:
     df_yh = pd.read_excel(uploaded_file, sheet_name="yolcuhiz")
-    selected_day = st.selectbox("Day to Simulate", ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"], index=4)
+    selected_day = st.selectbox("Select Day", ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"], index=4)
     hourly_lambda = df_yh[selected_day].values[:23]
 else:
-    st.info("You can upload your own Excel file (`yolcuhiz` sheet) from the left sidebar. Currently displaying a representative profile for Friday (peak day).")
     hourly_lambda = np.array([
         0, 0, 0, 0, 95, 570, 380, 190, 152, 190, 114, 152,
         190, 152, 190, 228, 304, 342, 266, 228, 190, 152, 76
@@ -66,17 +120,16 @@ for h, lam in zip(hours, hourly_lambda):
         shift, c = "Daytime & Noon", c_day
     else:
         shift, c = "Evening & Night", c_evening
-        
     rho, pw, lq, wq = erlang_c_metrics(lam, mu, c)
     rows.append({
         "Hour": f"{h:02d}:00",
         "Shift": shift,
-        "Passenger Arrival (λ)": lam,
+        "Arrival (λ)": int(lam),
         "Open Counters (c)": c,
         "Utilization (ρ %)": round(rho * 100, 1) if rho != float('inf') else 100.0,
-        "Waiting Prob. (Pw %)": round(pw * 100, 1),
-        "Avg. Queue Length (Lq)": round(lq, 2) if lq != float('inf') else "Unstable",
-        "Avg. Wait Time (Wq, min)": round(wq, 2) if wq != float('inf') else "Unstable"
+        "Wait Prob. (Pw %)": round(pw * 100, 1),
+        "Queue Length (Lq)": round(lq, 2) if lq != float('inf') else None,
+        "Wait Time (Wq, min)": round(wq, 2) if wq != float('inf') else None
     })
 
 df_res = pd.DataFrame(rows)
@@ -84,19 +137,94 @@ df_res = pd.DataFrame(rows)
 total_cs = (5.5 * c_night) + (3.0 * c_morning) + (8.5 * c_day) + (7.0 * c_evening)
 baseline_cs = 24.0 * max(c_night, c_morning, c_day, c_evening)
 savings_pct = ((baseline_cs - total_cs) / baseline_cs) * 100 if baseline_cs > 0 else 0
+valid_wq = df_res["Wait Time (Wq, min)"].dropna()
+max_wq = valid_wq.max() if len(valid_wq) > 0 else 0.0
 
-valid_wq = [r["Avg. Wait Time (Wq, min)"] for r in rows if isinstance(r["Avg. Wait Time (Wq, min)"], (int, float))]
-max_wq = max(valid_wq) if valid_wq else 0
+st.write("")
+k1, k2, k3, k4 = st.columns(4)
+k1.metric("Counter Pax / Flight", f"{pax_per_flight} pax")
+k2.metric("Service Rate (μ)", f"{mu:.2f} pax/hr")
+k3.metric("Daily Counter-Hour Savings", f"{savings_pct:.1f}%", f"{total_cs:.1f} / {baseline_cs:.0f} hrs")
+k4.metric("Max Avg. Wait Time (Wq)", f"{max_wq:.2f} min")
 
-col1, col2, col3, col4 = st.columns(4)
-col1.metric("Counter Pax per Flight", f"{pax_per_flight} pax")
-col2.metric("Service Rate (μ)", f"{mu:.2f} pax/hr")
-col3.metric("Daily Counter-Hour Savings", f"{savings_pct:.1f}%", f"{total_cs:.1f} / {baseline_cs:.0f} hrs")
-col4.metric("Max Avg. Wait Time (Wq)", f"{max_wq:.2f} min")
+st.write("")
+def build_chart(data_df):
+    fig = make_subplots(specs=[[{"secondary_y": True}]])
+    fig.add_trace(
+        go.Bar(
+            x=data_df["Hour"],
+            y=data_df["Arrival (λ)"],
+            name="Passenger Arrival (λ)",
+            marker_color="#3B82F6"
+        ),
+        secondary_y=False,
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=data_df["Hour"],
+            y=data_df["Utilization (ρ %)"],
+            name="Utilization (ρ %)",
+            mode="lines+markers",
+            line=dict(color="#F59E0B", width=3),
+            marker=dict(size=7)
+        ),
+        secondary_y=True,
+    )
+    fig.update_layout(
+        title="Hourly Passenger Demand vs. System Utilization",
+        template="plotly_dark",
+        paper_bgcolor="#112240",
+        plot_bgcolor="#0B192C",
+        height=420,
+        margin=dict(l=40, r=40, t=55, b=40),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        xaxis=dict(range=[-0.5, 22.5], fixedrange=True)
+    )
+    fig.update_yaxes(title_text="Passengers / Hour (λ)", secondary_y=False, range=[0, max(hourly_lambda.max() * 1.15, 100)])
+    fig.update_yaxes(title_text="Utilization (%)", secondary_y=True, range=[0, 110])
+    return fig
 
-st.subheader("Hourly Passenger Demand and Counter Capacity")
-chart_df = df_res.set_index("Hour")[["Passenger Arrival (λ)", "Utilization (ρ %)"]]
-st.bar_chart(df_res.set_index("Hour")["Passenger Arrival (λ)"])
+def build_wq_chart(data_df):
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(
+        x=data_df["Hour"],
+        y=data_df["Wait Time (Wq, min)"].fillna(0),
+        mode="lines+markers",
+        fill="tozeroy",
+        name="Avg. Wait Time (min)",
+        line=dict(color="#10B981", width=3),
+        fillcolor="rgba(16, 185, 129, 0.2)"
+    ))
+    fig.update_layout(
+        title="Average Waiting Time (Wq) Profile",
+        template="plotly_dark",
+        paper_bgcolor="#112240",
+        plot_bgcolor="#0B192C",
+        height=420,
+        margin=dict(l=40, r=40, t=55, b=40),
+        xaxis=dict(range=[-0.5, 22.5], fixedrange=True),
+        yaxis=dict(title="Minutes", range=[0, max(max_wq * 1.3, 1.5)])
+    )
+    return fig
+
+b1, b2 = st.columns([1, 4])
+with b1:
+    run_anim = st.button("Run Live Simulation")
+
+g1, g2 = st.columns(2)
+chart_slot_1 = g1.empty()
+chart_slot_2 = g2.empty()
+
+if run_anim:
+    for i in range(1, len(df_res) + 1):
+        sub_df = df_res.iloc[:i]
+        chart_slot_1.plotly_chart(build_chart(sub_df), use_container_width=True)
+        chart_slot_2.plotly_chart(build_wq_chart(sub_df), use_container_width=True)
+        time.sleep(0.12)
+else:
+    chart_slot_1.plotly_chart(build_chart(df_res), use_container_width=True)
+    chart_slot_2.plotly_chart(build_wq_chart(df_res), use_container_width=True)
 
 st.subheader("Hourly Erlang C (M/M/c) Performance Table")
-st.dataframe(df_res, use_container_width=True)
+st.dataframe(df_res, use_container_width=True, hide_index=True)
+
