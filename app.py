@@ -387,4 +387,3 @@ with tab3:
     * **Chart Animation:** The **Animate Charts** button progressively draws the weekly analytical results across days and shift groups; it is a visual animation of the Erlang C outputs rather than a discrete-event simulation.
     """)
 
-    main()
