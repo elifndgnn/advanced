@@ -60,9 +60,31 @@ st.markdown("""
     </style>
 """, unsafe_allow_html=True)
 
+HOURLY_DATA = {
+    "Monday (Dec 21)":    [0, 0, 0, 0, 57, 399, 76, 152, 152, 171, 190, 190, 133, 19, 76, 114, 266, 133, 0, 0, 38, 228, 38],
+    "Tuesday (Dec 22)":   [0, 0, 0, 0, 95, 570, 95, 57, 19, 133, 209, 95, 19, 19, 76, 114, 266, 133, 0, 0, 0, 0, 0],
+    "Wednesday (Dec 23)": [0, 0, 0, 0, 76, 513, 95, 133, 95, 190, 228, 38, 0, 19, 76, 114, 285, 247, 19, 0, 0, 0, 0],
+    "Thursday (Dec 24)":  [0, 0, 0, 0, 57, 399, 133, 152, 152, 38, 114, 95, 133, 38, 133, 209, 361, 190, 0, 0, 19, 171, 38],
+    "Friday (Dec 25)":    [0, 0, 0, 0, 95, 570, 152, 152, 95, 114, 171, 171, 76, 19, 133, 133, 323, 209, 19, 0, 38, 228, 38],
+    "Saturday (Dec 26)":  [0, 0, 0, 0, 76, 513, 95, 19, 57, 114, 95, 114, 190, 38, 76, 114, 266, 133, 0, 0, 0, 114, 38],
+    "Sunday (Dec 27)":    [0, 0, 0, 0, 76, 456, 133, 133, 38, 133, 114, 76, 57, 19, 133, 133, 323, 228, 76, 0, 38, 228, 38],
+}
+
+DEFAULT_SHIFTS = {
+    "Monday (Dec 21)":    (3, 13, 7, 9),
+    "Tuesday (Dec 22)":   (0, 19, 8, 9),
+    "Wednesday (Dec 23)": (0, 17, 8, 10),
+    "Thursday (Dec 24)":  (0, 13, 6, 12),
+    "Friday (Dec 25)":    (0, 19, 7, 11),
+    "Saturday (Dec 26)":  (0, 17, 7, 9),
+    "Sunday (Dec 27)":    (0, 15, 5, 11),
+}
+
 def erlang_c_metrics(lam, mu, c):
-    if lam <= 0 or c <= 0:
+    if lam <= 0:
         return 0.0, 0.0, 0.0, 0.0
+    if c <= 0:
+        return float('inf'), 1.0, float('inf'), float('inf')
     a = lam / mu
     rho = a / c
     if rho >= 1:
@@ -80,7 +102,9 @@ st.markdown("December 21–27, 2026 Winter Schedule  |  **212 Domestic Flights**
 
 with st.container():
     st.subheader("Model Parameters & Shift Configuration")
-    p1, p2, p3, p4 = st.columns(4)
+    p0_col, p1, p2, p3, p4 = st.columns([1.3, 1.1, 1.1, 1.1, 1.2])
+    with p0_col:
+        selected_day = st.selectbox("Select Day", list(HOURLY_DATA.keys()), index=4)
     with p1:
         avg_seats = st.number_input("Avg. Aircraft Capacity (Seats)", value=197.69, step=1.0)
     with p2:
@@ -88,33 +112,26 @@ with st.container():
     with p3:
         counter_ratio = st.slider("Counter Utilization Rate (%)", 10.0, 100.0, 45.0, 1.0) / 100.0
     with p4:
-        service_time = st.slider("Avg. Processing Time (min/passenger)", 1.0, 3.5, 1.8, 0.1)
+        service_time = st.slider("Avg. Processing Time (min)", 1.0, 3.5, 1.8, 0.1)
 
-    s1, s2, s3, s4, s5 = st.columns([1, 1, 1, 1, 1.4])
+    d_night, d_morning, d_day, d_evening = DEFAULT_SHIFTS[selected_day]
+    s1, s2, s3, s4 = st.columns(4)
     with s1:
-        c_night = st.number_input("Night (00:00–05:30 | 5.5 h)", min_value=0, max_value=30, value=0)
+        c_night = st.number_input("Night (00:00–05:30 | 5.5 h)", min_value=0, max_value=30, value=d_night, key=f"n_{selected_day}")
     with s2:
-        c_morning = st.number_input("Morning (05:30–08:30 | 3.0 h)", min_value=1, max_value=30, value=19)
+        c_morning = st.number_input("Morning (05:30–08:30 | 3.0 h)", min_value=1, max_value=30, value=d_morning, key=f"m_{selected_day}")
     with s3:
-        c_day = st.number_input("Daytime (08:30–17:00 | 8.5 h)", min_value=1, max_value=30, value=7)
+        c_day = st.number_input("Daytime (08:30–17:00 | 8.5 h)", min_value=1, max_value=30, value=d_day, key=f"d_{selected_day}")
     with s4:
-        c_evening = st.number_input("Evening (17:00–24:00 | 7.0 h)", min_value=1, max_value=30, value=11)
-    with s5:
-        uploaded_file = st.file_uploader("Upload Excel (yolcuhiz sheet)", type=["xlsx"])
+        c_evening = st.number_input("Evening (17:00–24:00 | 7.0 h)", min_value=1, max_value=30, value=d_evening, key=f"e_{selected_day}")
 
 mu = 60.0 / service_time
+base_passengers = round(197.69 * 0.859 * 0.45)
 passengers_per_flight = round(avg_seats * load_factor * counter_ratio)
+scale_factor = passengers_per_flight / base_passengers if base_passengers > 0 else 1.0
 
 hours = list(range(1, 24))
-if uploaded_file is not None:
-    df_yh = pd.read_excel(uploaded_file, sheet_name="yolcuhiz")
-    selected_day = st.selectbox("Select Day", ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"], index=4)
-    hourly_lambda = df_yh[selected_day].values[:23]
-else:
-    hourly_lambda = np.array([
-        0, 0, 0, 0, 95, 570, 380, 190, 152, 190, 114, 152,
-        190, 152, 190, 228, 304, 342, 266, 228, 190, 152, 76
-    ])
+hourly_lambda = np.array([round(val * scale_factor) for val in HOURLY_DATA[selected_day]])
 
 rows = []
 for h, lam in zip(hours, hourly_lambda):
@@ -177,7 +194,7 @@ def build_demand_chart(data_df):
         secondary_y=True,
     )
     fig.update_layout(
-        title="Hourly Passenger Demand vs. System Utilization",
+        title=f"Hourly Passenger Demand vs. System Utilization — {selected_day}",
         template="plotly_white",
         paper_bgcolor="#FFFFFF",
         plot_bgcolor="#F8FAFC",
@@ -203,7 +220,7 @@ def build_wq_chart(data_df):
         fillcolor="rgba(5, 150, 105, 0.15)"
     ))
     fig.update_layout(
-        title="Average Waiting Time (Wq) Profile",
+        title=f"Average Waiting Time (Wq) Profile — {selected_day}",
         template="plotly_white",
         paper_bgcolor="#FFFFFF",
         plot_bgcolor="#F8FAFC",
@@ -235,3 +252,4 @@ else:
 
 st.subheader("Hourly Erlang C (M/M/c) Performance Table")
 st.dataframe(df_res, use_container_width=True, hide_index=True)
+
