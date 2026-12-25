@@ -7,7 +7,7 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
 st.set_page_config(
-    page_title="AJet ESB Check-in Capacity Model",
+    page_title="AJet ESB Check in Capacity Model",
     layout="wide",
     initial_sidebar_state="collapsed"
 )
@@ -120,34 +120,56 @@ def find_min_counters(lam, target_wq_min, mu=MU):
 
 df_daily = pd.DataFrame({
     "Day": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
-    "Night": [3, 0, 0, 0, 0, 0, 0],
+    "Night": [0, 0, 0, 0, 0, 0, 0],
     "Morning": [13, 19, 17, 13, 19, 17, 15],
-    "Daytime": [7, 8, 8, 6, 7, 7, 5],
+    "Daytime": [7, 8, 8, 8, 7, 7, 5],
     "Evening": [9, 9, 10, 12, 11, 9, 11],
-    "Counter-Hours": [178.0, 188.0, 189.0, 174.0, 193.5, 173.5, 164.5],
 })
-df_daily["Savings (%)"] = (1.0 - df_daily["Counter-Hours"] / BASELINE_HOURS) * 100.0
+df_daily["Counter Hours"] = (
+    5.5 * df_daily["Night"]
+    + 3.0 * df_daily["Morning"]
+    + 8.5 * df_daily["Daytime"]
+    + 7.0 * df_daily["Evening"]
+)
+df_daily["Savings (%)"] = (1.0 - df_daily["Counter Hours"] / BASELINE_HOURS) * 100.0
+
+df_shift_matrix = pd.DataFrame({
+    "Shift Block": [
+        "Night (00:00 to 05:30)",
+        "Morning Peak (05:30 to 08:30)",
+        "Daytime (08:30 to 17:00)",
+        "Evening (17:00 to 24:00)",
+        "Total Counter Hours",
+        "Savings Rate (%)"
+    ],
+    "Monday":    [0, 13, 7, 9, 161.5, round((1 - 161.5 / BASELINE_HOURS) * 100, 1)],
+    "Tuesday":   [0, 19, 8, 9, 188.0, round((1 - 188.0 / BASELINE_HOURS) * 100, 1)],
+    "Wednesday": [0, 17, 8, 10, 189.0, round((1 - 189.0 / BASELINE_HOURS) * 100, 1)],
+    "Thursday":  [0, 13, 8, 12, 191.0, round((1 - 191.0 / BASELINE_HOURS) * 100, 1)],
+    "Friday":    [0, 19, 7, 11, 193.5, round((1 - 193.5 / BASELINE_HOURS) * 100, 1)],
+    "Saturday":  [0, 17, 7, 9, 173.5, round((1 - 173.5 / BASELINE_HOURS) * 100, 1)],
+    "Sunday":    [0, 15, 5, 11, 164.5, round((1 - 164.5 / BASELINE_HOURS) * 100, 1)],
+})
 
 base_shifts = [
     ("Night (All Week)", 0, 0),
-    ("Night (Mon 05:00)", 57, 3),
-    ("Morning (Tue–Fri)", 570, 19),
-    ("Morning (Wed–Sat)", 513, 17),
+    ("Morning (Tue, Fri)", 570, 19),
+    ("Morning (Wed, Sat)", 513, 17),
     ("Morning (Sun)", 456, 15),
-    ("Morning (Mon–Thu)", 399, 13),
-    ("Daytime (Tue–Wed–Thu)", 228, 8),
-    ("Daytime (Mon–Fri–Sat)", 190, 7),
+    ("Morning (Mon, Thu)", 399, 13),
+    ("Daytime (Tue, Wed, Thu)", 228, 8),
+    ("Daytime (Mon, Fri, Sat)", 190, 7),
     ("Daytime (Sun)", 133, 5),
     ("Evening (Thu)", 361, 12),
-    ("Evening (Fri–Sun)", 323, 11),
+    ("Evening (Fri, Sun)", 323, 11),
     ("Evening (Wed)", 285, 10),
-    ("Evening (Mon–Tue–Sat)", 266, 9),
+    ("Evening (Mon, Tue, Sat)", 266, 9),
 ]
 
-st.title("AJet Ankara Esenboğa (ESB) Check-in Capacity Model")
+st.title("AJet Ankara Esenboğa (ESB) Check in Capacity Model")
 st.markdown(
     f"<div class='subtitle'>"
-    f"Dec 21–27, 2026 Winter Schedule &nbsp;|&nbsp; <b>212 Domestic Flights</b> &nbsp;|&nbsp; "
+    f"Dec 21 to 27, 2026 Winter Schedule &nbsp;|&nbsp; <b>212 Domestic Flights</b> &nbsp;|&nbsp; "
     f"<b>{AVG_SEATS:.2f}</b> Avg. Seats &nbsp;|&nbsp; <b>{LOAD_FACTOR*100:.1f}%</b> Load Factor &nbsp;|&nbsp; "
     f"<b>{SERVICE_TIME_MIN:.1f} min</b> Service Time &nbsp;|&nbsp; M/M/c (Erlang C)"
     f"</div>",
@@ -225,8 +247,8 @@ k1.metric(
 k2.metric("Service Rate (μ)", f"{MU:.2f} / hr", f"Max safe use: ~{safe_use_limit:.1f}%")
 k3.metric(
     "Daily Savings Range",
-    f"{df_daily['Savings (%)'].min():.1f}% – {df_daily['Savings (%)'].max():.1f}%",
-    f"vs. {BASELINE_HOURS} counter-hours"
+    f"{df_daily['Savings (%)'].min():.1f}% to {df_daily['Savings (%)'].max():.1f}%",
+    f"vs. {BASELINE_HOURS} counter hours"
 )
 if unstable_count > 0:
     k4.metric("Queue Status", f"{unstable_count} Unstable", "ρ ≥ 100%", delta_color="inverse")
@@ -250,11 +272,15 @@ elif counter_use < BASE_USE:
         f"within the **{target_wq:.1f} min** target."
     )
 
+st.write("")
+st.subheader("Summary Counter Plan by Shift Block (Baseline 45%)")
+st.dataframe(df_shift_matrix, width="stretch", hide_index=True)
+
 def build_savings_chart(sub_df):
     fig = make_subplots(specs=[[{"secondary_y": True}]])
     fig.add_trace(
         go.Bar(
-            x=sub_df["Day"], y=sub_df["Counter-Hours"],
+            x=sub_df["Day"], y=sub_df["Counter Hours"],
             name="Shift Plan", marker_color="#1D4ED8"
         ),
         secondary_y=False,
@@ -278,7 +304,7 @@ def build_savings_chart(sub_df):
         secondary_y=True,
     )
     fig.update_layout(
-        title=dict(text="Counter-Hours vs. 24/7 Baseline", font=dict(size=16, color="#0F172A")),
+        title=dict(text="Counter Hours vs. 24/7 Baseline", font=dict(size=16, color="#0F172A")),
         barmode="group",
         template="plotly_white",
         paper_bgcolor="#FFFFFF",
@@ -289,7 +315,7 @@ def build_savings_chart(sub_df):
         font=dict(color="#1E293B")
     )
     fig.update_xaxes(categoryorder="array", categoryarray=df_daily["Day"].tolist())
-    fig.update_yaxes(title_text="Counter-Hours", secondary_y=False, range=[0, 530])
+    fig.update_yaxes(title_text="Counter Hours", secondary_y=False, range=[0, 530])
     fig.update_yaxes(title_text="Savings (%)", secondary_y=True, range=[0, 100])
     return fig
 
@@ -334,7 +360,7 @@ def build_wq_chart(sub_df):
         annotation_position="top left"
     )
     fig.update_layout(
-        title=dict(text=f"Average Waiting Time (Wq) — {counter_use}% vs. {BASE_USE}%", font=dict(size=16, color="#0F172A")),
+        title=dict(text=f"Average Waiting Time (Wq): {counter_use}% vs. {BASE_USE}%", font=dict(size=16, color="#0F172A")),
         template="plotly_white",
         paper_bgcolor="#FFFFFF",
         plot_bgcolor="#F8FAFC",
@@ -366,10 +392,6 @@ with tab1:
         slot_2.plotly_chart(build_wq_chart(active_df), width="stretch")
 
 with tab2:
-    st.subheader("Daily Shift Counter Plan (Baseline 45%)")
-    st.dataframe(df_daily, width="stretch", hide_index=True)
-
-    st.write("")
     st.subheader(f"Erlang C (M/M/c) Queueing Results ({counter_use}% Counter Use)")
     display_cols = [
         "Shift / Day Group", "Arrival Rate (λ)", "Counters (c)", "Min c (Target)",
@@ -381,9 +403,7 @@ with tab2:
 with tab3:
     st.markdown("""
     **Model Assumptions & Scope**
-    * **Queueing System (M/M/c):** Assumes Poisson passenger arrivals within each peak hour, exponential service times, first-in first-out (FIFO) queue discipline, common-use check-in counters, infinite queue capacity, and no balking or reneging.
-    * **Time Aggregation:** Because passengers arrive in waves prior to departure banks, hourly peak averages may slightly smooth out short 15–30 minute micro-peaks.
-    * **Night Shift (Monday 05:00):** Included as a separate row (`c = 3`, `λ = 57`) because the 05:00 arrival wave falls within the `00:00–05:30` night block in the baseline Excel schedule.
-    * **Chart Animation:** The **Animate Charts** button progressively draws the weekly analytical results across days and shift groups; it is a visual animation of the Erlang C outputs rather than a discrete-event simulation.
+    * **Queueing System (M/M/c):** Assumes Poisson passenger arrivals within each peak hour, exponential service times, first in first out (FIFO) queue discipline, common use check in counters, infinite queue capacity, and no balking or reneging.
+    * **Time Aggregation:** Because passengers arrive in waves prior to departure banks, hourly peak averages may slightly smooth out short 15 to 30 minute micro peaks.
+    * **Chart Animation:** The **Animate Charts** button progressively draws the weekly analytical results across days and shift groups; it is a visual animation of the Erlang C outputs rather than a discrete event simulation.
     """)
-
