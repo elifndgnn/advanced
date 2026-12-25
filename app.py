@@ -7,13 +7,26 @@ import streamlit as st
 BLOCKS = [("Gece", 0, 330, 5.5), ("Sabah", 330, 510, 3.0),
           ("Gündüz", 510, 1020, 8.5), ("Akşam", 1020, 1440, 7.0)]
 ARRIVALS = [(105, 0.25), (75, 0.50), (45, 0.25)]  # (kalkıştan kaç dk önce, pay)
+# Kaynak: kontuarçalışma.xlsx (21–27 Aralık 2026 ESB iç hat kalkış saatleri ve AJet filosu)
+DEPARTURES = {
+    "2026-12-21": "07:35 07:40 07:40 07:45 07:50 08:00 08:05 09:55 10:05 10:30 10:30 11:55 12:05 12:10 12:55 13:00 13:15 14:10 14:20 14:35 16:25 17:35 18:25 18:40 18:40 19:00 19:25 19:25 23:40 23:40 23:50 23:50",
+    "2026-12-22": "07:30 07:30 07:35 07:40 07:40 07:45 07:50 07:50 08:00 08:05 09:55 11:55 12:05 12:25 12:55 13:05 14:10 16:25 17:35 18:25 18:40 18:40 19:00 19:25 19:25",
+    "2026-12-23": "07:30 07:40 07:40 07:40 07:50 07:50 07:55 08:00 08:05 09:55 10:05 10:30 11:55 12:05 12:10 12:25 12:55 13:05 16:25 17:35 18:25 18:40 18:40 19:00 19:25 19:25 19:35 19:45",
+    "2026-12-24": "07:40 07:40 07:40 07:45 07:50 07:50 08:05 08:50 09:55 10:05 10:30 11:10 12:25 13:05 14:10 14:35 14:50 16:25 16:55 17:35 18:00 18:25 18:35 18:40 18:40 19:00 19:25 19:25 19:35 23:40 23:50 23:50",
+    "2026-12-25": "07:30 07:35 07:40 07:40 07:40 07:45 07:50 07:50 08:00 08:05 08:50 09:55 10:05 10:30 11:55 12:05 12:55 13:00 13:15 14:10 14:20 16:25 16:55 17:35 18:25 18:40 18:40 19:00 19:10 19:25 19:25 20:05 23:40 23:40 23:50 23:50",
+    "2026-12-26": "07:30 07:40 07:40 07:40 07:45 07:50 07:50 08:00 08:05 10:30 11:55 12:05 13:05 14:10 14:20 14:35 14:50 16:25 17:35 18:25 18:40 18:40 19:00 19:25 19:30 23:50 23:50",
+    "2026-12-27": "07:30 07:40 07:40 07:40 07:50 07:50 07:55 08:05 08:50 09:50 10:05 11:55 12:05 12:25 13:15 14:20 16:25 16:55 17:35 18:25 18:40 18:40 19:00 19:10 19:25 19:25 20:10 20:30 23:40 23:40 23:50 23:50",
+}
+# (koltuk sayısı, uçak sayısı): A320, A320neo, A321neo, 737-8 MAX, 737-800
+FLEET = [(180, 5), (194, 27), (244, 17), (189, 25), (189, 44)]
 DAYS = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"]
 
 
-def load_excel(file):
-    flights = pd.read_excel(file, sheet_name="Sayfa9", usecols="A:E").dropna(subset=["Kalkış"])
-    fleet = pd.read_excel(file, sheet_name="Sayfa8", usecols="F:H", skiprows=2, nrows=5)
-    seats = (fleet["Yolcu Kapasitesi"] * fleet["Uçak Sayısı"]).sum() / fleet["Uçak Sayısı"].sum()
+def load_data():
+    flights = pd.DataFrame(
+        [(pd.Timestamp(date), pd.Timestamp(t).time()) for date, times in DEPARTURES.items() for t in times.split()],
+        columns=["Tarih", "Kalkış"])
+    seats = sum(cap * n for cap, n in FLEET) / sum(n for _, n in FLEET)
     return flights, seats
 
 
@@ -82,11 +95,7 @@ def main():
     st.set_page_config(page_title="AJet ESB Check-in", layout="wide")
     st.title("AJet ESB Check-in Kapasite Modeli (M/M/c)")
 
-    file = st.sidebar.file_uploader("Uçuş çalışma dosyası (.xlsx)", type="xlsx")
-    if file is None:
-        st.info("Başlamak için Excel dosyasını yükleyin.")
-        return
-    flights, seats = load_excel(file)
+    flights, seats = load_data()
 
     s = st.sidebar
     load = s.number_input("Doluluk oranı (%)", 1.0, 100.0, 85.9) / 100
@@ -128,6 +137,11 @@ def main():
     st.subheader("Kuyruk sonuçları")
     st.dataframe(active.assign(Tarih=active["Tarih"].dt.strftime("%d.%m.%Y")).round(2),
                  hide_index=True, width="stretch")
+    st.download_button("Sonuçları CSV indir", plan.to_csv(index=False).encode("utf-8-sig"), "plan.csv")
+
+
+if __name__ == "__main__":
+    main()
     st.download_button("Sonuçları CSV indir", plan.to_csv(index=False).encode("utf-8-sig"), "plan.csv")
 
 
