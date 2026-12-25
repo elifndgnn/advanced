@@ -142,8 +142,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-    st.download_button("Sonuçları CSV indir", plan.to_csv(index=False).encode("utf-8-sig"), "plan.csv")
-
-
-if __name__ == "__main__":
-    main()
